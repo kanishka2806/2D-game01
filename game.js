@@ -5,6 +5,7 @@ const scoreEl = document.getElementById("score");
 const bestEl = document.getElementById("best");
 const speedEl = document.getElementById("speed");
 const bridgeTimerEl = document.getElementById("bridgeTimer");
+const levelTimerEl = document.getElementById("levelTimer");
 const overlay = document.getElementById("overlay");
 const overlayBadge = document.getElementById("overlayBadge");
 const overlayTitle = document.getElementById("overlayTitle");
@@ -39,6 +40,7 @@ const state = {
   spawnTimer: 0,
   waveOffset: 0,
   time: 0,
+  levelTimeLeft: null,
   lastTime: 0,
   player: {
     x: WIDTH / 2 - 22,
@@ -217,6 +219,7 @@ function resetGame(nextLevel) {
   state.score = 0;
   state.speed = state.level === 2 ? 320 : 280;
   state.time = 0;
+  state.levelTimeLeft = state.level === 2 ? 32 : null;
   state.distance = 120; // Position vehicle right at the starting line
   state.player.x = WIDTH / 2 - state.player.w / 2;
   state.player.y = HEIGHT - 130;
@@ -312,6 +315,20 @@ function updateHud() {
   } else {
     bridgeTimerEl.textContent = "READY";
     bridgeTimerEl.style.color = "";
+  }
+
+  if (state.levelTimeLeft !== null) {
+    levelTimerEl.textContent = `${Math.max(0, state.levelTimeLeft).toFixed(1)}s`;
+    if (state.levelTimeLeft <= 5) {
+      levelTimerEl.style.color = "#ef4444";
+    } else if (state.levelTimeLeft <= 10) {
+      levelTimerEl.style.color = "#fb923c";
+    } else {
+      levelTimerEl.style.color = "#fde68a";
+    }
+  } else {
+    levelTimerEl.textContent = "--";
+    levelTimerEl.style.color = "";
   }
 }
 
@@ -442,6 +459,16 @@ function update(dt) {
   const prevTime = state.time;
   state.time += dt;
   state.distance += state.speed * dt;
+
+  // Level 2 countdown constraint
+  if (state.levelTimeLeft !== null) {
+    state.levelTimeLeft -= dt;
+    if (state.levelTimeLeft <= 0) {
+      state.levelTimeLeft = 0;
+      finishGame("Time expired! Race faster across the shifting platforms.", false);
+      return;
+    }
+  }
 
   // Carry the vehicle horizontally along with any shifting platform it is riding
   if (!p.airborne) {
