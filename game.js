@@ -439,8 +439,25 @@ function update(dt) {
     }
   }
 
+  const prevTime = state.time;
   state.time += dt;
   state.distance += state.speed * dt;
+
+  // Carry the vehicle horizontally along with any shifting platform it is riding
+  if (!p.airborne) {
+    const currentPlat = state.platforms.find(
+      (pl) => state.distance >= pl.start && state.distance <= pl.end
+    );
+    if (currentPlat && currentPlat.shiftAmp) {
+      const prevOffset = Math.sin(prevTime * currentPlat.shiftSpeed + currentPlat.shiftPhase) * currentPlat.shiftAmp;
+      const nextOffset = getPlatformOffset(currentPlat);
+      p.x += nextOffset - prevOffset;
+
+      // Gently keep the car inside the moving platform's guardrails while riding it
+      const px = getPlatformX(currentPlat);
+      p.x = Math.max(px + 8, Math.min(px + BRIDGE_WIDTH - p.w - 8, p.x));
+    }
+  }
   state.waveOffset = (state.waveOffset + state.speed * 0.25 * dt) % 80;
   state.score += state.speed * dt * 0.08;
 
