@@ -63,15 +63,13 @@ function buildTrack() {
   const gaps = [];
   let cursor = 0;
 
-  // Segment specs: [length, gapAfter]
+  // Level 1 (Beginner): longer platforms, simpler gaps, generous bridge duration
   const segments = [
-    [900, 150],   // Starting platform
-    [760, 175],   // Platform 2
-    [820, 190],   // Platform 3
-    [700, 170],   // Platform 4
-    [880, 200],   // Platform 5
-    [780, 180],   // Platform 6
-    [820, 0],     // Finish platform
+    [980, 115],   // Starting platform (tutorial zone, no hazards)
+    [820, 125],   // Platform 2
+    [800, 130],   // Platform 3
+    [820, 125],   // Platform 4
+    [760, 0],     // Finish platform
   ];
 
   segments.forEach(([length, gap], index) => {
@@ -89,7 +87,7 @@ function buildTrack() {
         end: cursor + length + gap,
         bridgeActive: false,
         bridgeTimer: 0,
-        bridgeDuration: 3.5,
+        bridgeDuration: 4.5,
         extend: 0,      // 0 = retracted, 1 = fully extended
         flash: 0,       // 0..1 trigger pulse glow
         closingWarned: false,
@@ -102,38 +100,48 @@ function buildTrack() {
   state.gaps = gaps;
   state.trackLength = cursor - 260; // Finish line sits inside the last platform
 
-  // Place coins and obstacles along the platforms (avoid start/finish zones)
+  // Level 1 hazards: none on platform 1, at most 1 easy obstacle on middle platforms
   state.obstacles = [];
   state.coins = [];
   const colors = ["#ef4444", "#3b82f6", "#a855f7", "#14b8a6"];
 
   platforms.forEach((plat) => {
-    const safeStart = plat.start + (plat.isStart ? 320 : 120);
-    const safeEnd = plat.end - (plat.isFinish ? 340 : 120);
+    if (plat.isStart) {
+      // Friendly coin trail along the tutorial platform
+      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 340, r: 13 });
+      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 540, r: 13 });
+      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 740, r: 13 });
+      return;
+    }
 
-    for (let d = safeStart; d < safeEnd; d += 260) {
-      const lane = Math.floor(Math.random() * LANE_COUNT);
-      const isBarrier = Math.random() < 0.45;
-      const w = isBarrier ? LANE_WIDTH - 38 : 46;
+    const midDist = plat.start + plat.length * 0.45;
+    if (!plat.isFinish) {
+      const lane = plat.index % LANE_COUNT;
+      const isBarrier = plat.index % 2 === 1;
+      const w = isBarrier ? LANE_WIDTH - 46 : 46;
       const h = isBarrier ? 26 : 74;
       const x = BRIDGE_X + lane * LANE_WIDTH + (LANE_WIDTH - w) / 2;
 
       state.obstacles.push({
         x,
-        dist: d,
+        dist: midDist,
         w,
         h,
         type: isBarrier ? "barrier" : "car",
-        color: isBarrier ? "#f97316" : colors[Math.floor(Math.random() * colors.length)],
+        color: isBarrier ? "#f97316" : colors[plat.index % colors.length],
       });
 
-      // Put a coin in a different lane near the obstacle
-      const coinLane = (lane + 1 + Math.floor(Math.random() * 2)) % LANE_COUNT;
+      const coinLane = (lane + 1) % LANE_COUNT;
       state.coins.push({
         x: BRIDGE_X + coinLane * LANE_WIDTH + LANE_WIDTH / 2,
-        dist: d + 40,
+        dist: midDist,
         r: 13,
       });
+    } else {
+      // Celebration coins leading into the finish line
+      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 0.5, dist: plat.start + 220, r: 13 });
+      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 220, r: 13 });
+      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 2.5, dist: plat.start + 220, r: 13 });
     }
   });
 }
@@ -550,9 +558,31 @@ function drawBridge() {
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Starting line on first platform
+    // Starting line & on-road tutorial instructions on first platform
     if (plat.isStart) {
       drawCheckeredLine(distToScreenY(plat.start + 120), "START", "#22d3ee");
+
+      const tips = [
+        { dist: plat.start + 260, text: "STEER: ← / → OR A / D" },
+        { dist: plat.start + 460, text: "SPEED: ↑ / W   •   BRAKE: ↓ / S" },
+        { dist: plat.start + 680, text: "GAP AHEAD! PRESS [B] OR [E] FOR BRIDGE" },
+      ];
+      ctx.save();
+      ctx.font = "800 14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const tip of tips) {
+        const ty = distToScreenY(tip.dist);
+        if (ty < yTop + 16 || ty > yBottom - 16) continue;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        const tw = ctx.measureText(tip.text).width;
+        ctx.beginPath();
+        ctx.roundRect(WIDTH / 2 - tw / 2 - 12, ty - 13, tw + 24, 26, 6);
+        ctx.fill();
+        ctx.fillStyle = "#fde68a";
+        ctx.fillText(tip.text, WIDTH / 2, ty + 1);
+      }
+      ctx.restore();
     }
 
     // Finishing line on final platform
