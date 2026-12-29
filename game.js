@@ -24,6 +24,7 @@ bestEl.textContent = bestScore;
 const keys = new Set();
 
 const state = {
+  mode: "menu", // "menu" | "playing" | "paused" | "won" | "lost"
   running: false,
   gameOver: false,
   victory: false,
@@ -138,6 +139,7 @@ function buildTrack() {
 }
 
 function resetGame() {
+  state.mode = "playing";
   state.running = true;
   state.gameOver = false;
   state.victory = false;
@@ -150,6 +152,7 @@ function resetGame() {
   state.player.steerAngle = 0;
   state.player.airborne = false;
   state.player.jumpTimer = 0;
+  state.feedback = null;
 
   buildTrack();
 
@@ -157,6 +160,23 @@ function resetGame() {
   updateHud();
   state.lastTime = performance.now();
   requestAnimationFrame(loop);
+}
+
+function togglePause() {
+  if (state.mode === "playing") {
+    state.mode = "paused";
+    state.running = false;
+    overlayTitle.textContent = "Game Paused";
+    overlayMessage.textContent = "Press P, Escape, or click Resume to continue racing.";
+    startBtn.textContent = "Resume Race";
+    overlay.classList.remove("hidden");
+  } else if (state.mode === "paused") {
+    state.mode = "playing";
+    state.running = true;
+    overlay.classList.add("hidden");
+    state.lastTime = performance.now();
+    requestAnimationFrame(loop);
+  }
 }
 
 function triggerJump() {
@@ -187,6 +207,7 @@ function activateTempBridge() {
 }
 
 function finishGame(reason, isVictory = false) {
+  state.mode = isVictory ? "won" : "lost";
   state.running = false;
   state.gameOver = !isVictory;
   state.victory = isVictory;
@@ -831,11 +852,17 @@ window.addEventListener("keydown", (e) => {
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
     e.preventDefault();
   }
-  if (state.running && e.code === "Space") {
+  if (e.code === "KeyP" || e.code === "Escape") {
+    if (state.mode === "playing" || state.mode === "paused") {
+      togglePause();
+    }
+    return;
+  }
+  if (state.mode === "playing" && e.code === "Space") {
     triggerJump();
-  } else if (state.running && (e.code === "KeyB" || e.code === "KeyE")) {
+  } else if (state.mode === "playing" && (e.code === "KeyB" || e.code === "KeyE")) {
     activateTempBridge();
-  } else if (!state.running && (e.code === "Enter" || e.code === "Space")) {
+  } else if (state.mode !== "playing" && state.mode !== "paused" && (e.code === "Enter" || e.code === "Space")) {
     resetGame();
   }
 });
@@ -844,7 +871,13 @@ window.addEventListener("keyup", (e) => {
   keys.delete(e.code);
 });
 
-startBtn.addEventListener("click", resetGame);
+startBtn.addEventListener("click", () => {
+  if (state.mode === "paused") {
+    togglePause();
+  } else {
+    resetGame();
+  }
+});
 
 // Build initial track preview with player at the starting line
 state.distance = 120;
