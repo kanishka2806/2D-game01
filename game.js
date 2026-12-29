@@ -402,35 +402,6 @@ function updateHud() {
   }
 }
 
-function spawnObstacle() {
-  const lane = Math.floor(Math.random() * LANE_COUNT);
-  const isBarrier = Math.random() < 0.35;
-  const w = isBarrier ? LANE_WIDTH - 34 : 46;
-  const h = isBarrier ? 26 : 78;
-  const x = BRIDGE_X + lane * LANE_WIDTH + (LANE_WIDTH - w) / 2;
-
-  const colors = ["#ef4444", "#3b82f6", "#a855f7", "#14b8a6"];
-  state.obstacles.push({
-    x,
-    y: -h - 20,
-    w,
-    h,
-    type: isBarrier ? "barrier" : "car",
-    speedFactor: isBarrier ? 1 : 0.65 + Math.random() * 0.25,
-    color: isBarrier ? "#f97316" : colors[Math.floor(Math.random() * colors.length)],
-  });
-}
-
-function spawnCoin() {
-  const lane = Math.floor(Math.random() * LANE_COUNT);
-  const x = BRIDGE_X + lane * LANE_WIDTH + LANE_WIDTH / 2;
-  state.coins.push({
-    x,
-    y: -24,
-    r: 13,
-  });
-}
-
 function rectsOverlap(a, b) {
   return (
     a.x < b.x + b.w &&
@@ -630,15 +601,16 @@ function update(dt) {
   updateHud();
 }
 
+// Cached sunset canyon backdrop gradient (avoids per-frame allocation)
+const backdropGrad = ctx.createLinearGradient(0, 0, WIDTH, 0);
+backdropGrad.addColorStop(0, "#2c1320");
+backdropGrad.addColorStop(0.22, "#7c2d12");
+backdropGrad.addColorStop(0.5, "#c2410c");
+backdropGrad.addColorStop(0.78, "#7c2d12");
+backdropGrad.addColorStop(1, "#2c1320");
+
 function drawWater() {
-  // Sunset canyon backdrop
-  const grad = ctx.createLinearGradient(0, 0, WIDTH, 0);
-  grad.addColorStop(0, "#2c1320");
-  grad.addColorStop(0.22, "#7c2d12");
-  grad.addColorStop(0.5, "#c2410c");
-  grad.addColorStop(0.78, "#7c2d12");
-  grad.addColorStop(1, "#2c1320");
-  ctx.fillStyle = grad;
+  ctx.fillStyle = backdropGrad;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
   // Subtle canyon ridges scrolling alongside the bridge
@@ -1087,6 +1059,11 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("keyup", (e) => {
   keys.delete(e.code);
+});
+
+// Prevent stuck steering/acceleration keys when window loses focus
+window.addEventListener("blur", () => {
+  keys.clear();
 });
 
 startBtn.addEventListener("click", () => {
