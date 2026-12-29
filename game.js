@@ -50,12 +50,14 @@ const state = {
     jumpDuration: 0.72,
   },
   platforms: [],
+  gaps: [],
   obstacles: [],
   coins: [],
 };
 
 function buildTrack() {
   const platforms = [];
+  const gaps = [];
   let cursor = 0;
 
   // Segment specs: [length, gapAfter]
@@ -78,10 +80,20 @@ function buildTrack() {
       isStart: index === 0,
       isFinish: index === segments.length - 1,
     });
+    if (gap > 0) {
+      gaps.push({
+        start: cursor + length,
+        end: cursor + length + gap,
+        bridgeActive: false,
+        bridgeTimer: 0,
+        bridgeDuration: 3.5,
+      });
+    }
     cursor += length + gap;
   });
 
   state.platforms = platforms;
+  state.gaps = gaps;
   state.trackLength = cursor - 260; // Finish line sits inside the last platform
 
   // Place coins and obstacles along the platforms (avoid start/finish zones)
@@ -146,6 +158,17 @@ function triggerJump() {
   if (!state.running || state.player.airborne) return;
   state.player.airborne = true;
   state.player.jumpTimer = state.player.jumpDuration;
+}
+
+function activateTempBridge() {
+  if (!state.running) return;
+  // Find the nearest upcoming or current gap within range
+  const target = state.gaps.find(
+    (g) => g.end >= state.distance - 40 && g.start <= state.distance + 520
+  );
+  if (!target) return;
+  target.bridgeActive = true;
+  target.bridgeTimer = target.bridgeDuration;
 }
 
 function finishGame(reason, isVictory = false) {
@@ -215,7 +238,8 @@ function distToScreenY(dist) {
 }
 
 function isOnPlatform(dist) {
-  return state.platforms.some((p) => dist >= p.start && dist <= p.end);
+  if (state.platforms.some((p) => dist >= p.start && dist <= p.end)) return true;
+  return state.gaps.some((g) => g.bridgeActive && dist >= g.start && dist <= g.end);
 }
 
 function update(dt) {
@@ -275,9 +299,20 @@ function update(dt) {
   state.waveOffset = (state.waveOffset + state.speed * 0.25 * dt) % 80;
   state.score += state.speed * dt * 0.08;
 
+  // Update active temporary bridges
+  for (const g of state.gaps) {
+    if (g.bridgeActive) {
+      g.bridgeTimer -= dt;
+      if (g.bridgeTimer <= 0) {
+        g.bridgeActive = false;
+        g.bridgeTimer = 0;
+      }
+    }
+  }
+
   // Check if player fell into a gap between platforms
   if (!p.airborne && !isOnPlatform(state.distance)) {
-    finishGame("You fell into the canyon gap! Press Space to jump next time.", false);
+    finishGame("You fell into the canyon gap! Press B/E to deploy the bridge or Space to jump.", false);
     return;
   }
 
@@ -430,6 +465,61 @@ function drawBridge() {
     // Finishing line on final platform
     if (plat.isFinish) {
       drawCheckeredLine(distToScreenY(state.trackLength), "FINISH", "#facc15");
+    }
+  }
+
+  // Draw temporary bridges (active or prompt outline)
+  for (const g of state.gaps) {
+    const yBottom = distToScreenY(g.start);
+    const yTop = distToScreenY(g.end);
+    if (yBottom < -40 || yTop > HEIGHT + 40) continue;
+    const h = yBottom - yTop;
+
+    if (g.bridgeActive) {
+      const ratio = g.bridgeTimer / g.bridgeDuration;
+      ctx.save();
+      ctx.globalAlpha = ratio < 0.25 ? 0.55 + Math.sin(performance.now() * 0.03) * 0.35 : 0.92;
+
+      // Glowing temporary bridge deck
+      ctx.fillStyle = "rgba(14, 116, 144, 0.85)";
+      ctx.fillRect(BRIDGE_X, yTop, BRIDGE_WIDTH, h);
+
+      // Cyan side rails
+      ctx.fillStyle = "#22d3ee";
+      ctx.fillRect(BRIDGE_X - 4, yTop, 6, h);
+      ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 2, yTop, 6, h);
+
+      // Cross-beam energy ribs
+      ctx.strokeStyle = "rgba(165, 243, 252, 0.55)";
+      ctx.lineWidth = 3;
+      for (let ry = yTop + 18; ry < yBottom - 10; ry += 26) {
+        ctx.beginPath();
+        ctx.moveTo(BRIDGE_X + 8, ry);
+        ctx.lineTo(BRIDGE_X + BRIDGE_WIDTH - 8, ry);
+        ctx.stroke();
+      }
+
+      // Remaining time bar across the bridge
+      ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
+      ctx.fillRect(BRIDGE_X + 30, yTop + h / 2 - 5, BRIDGE_WIDTH - 60, 10);
+      ctx.fillStyle = ratio < 0.3 ? "#f97316" : "#22d3ee";
+      ctx.fillRect(BRIDGE_X + 30, yTop + h / 2 - 5, (BRIDGE_WIDTH - 60) * ratio, 10);
+
+      ctx.restore();
+    } else if (g.start <= state.distance + 520 && g.end >= state.distance - 40) {
+      // Subtle prompt inside the gap when approaching
+      ctx.save();
+      ctx.strokeStyle = "rgba(34, 211, 238, 0.45)";
+      ctx.setLineDash([10, 10]);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(BRIDGE_X + 6, yTop + 4, BRIDGE_WIDTH - 12, h - 8);
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(165, 243, 252, 0.9)";
+      ctx.font = "700 14px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("PRESS [B] / [E] FOR BRIDGE", WIDTH / 2, yTop + h / 2);
+      ctx.restore();
     }
   }
 }
@@ -616,6 +706,8 @@ window.addEventListener("keydown", (e) => {
   }
   if (state.running && e.code === "Space") {
     triggerJump();
+  } else if (state.running && (e.code === "KeyB" || e.code === "KeyE")) {
+    activateTempBridge();
   } else if (!state.running && (e.code === "Enter" || e.code === "Space")) {
     resetGame();
   }
