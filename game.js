@@ -53,6 +53,7 @@ const state = {
   gaps: [],
   obstacles: [],
   coins: [],
+  feedback: null, // { text, color, timer, duration }
 };
 
 function buildTrack() {
@@ -87,6 +88,9 @@ function buildTrack() {
         bridgeActive: false,
         bridgeTimer: 0,
         bridgeDuration: 3.5,
+        extend: 0,      // 0 = retracted, 1 = fully extended
+        flash: 0,       // 0..1 trigger pulse glow
+        closingWarned: false,
       });
     }
     cursor += length + gap;
@@ -160,15 +164,25 @@ function triggerJump() {
   state.player.jumpTimer = state.player.jumpDuration;
 }
 
+function showFeedback(text, color = "#22d3ee", duration = 1.1) {
+  state.feedback = { text, color, timer: duration, duration };
+}
+
 function activateTempBridge() {
   if (!state.running) return;
   // Find the nearest upcoming or current gap within range
   const target = state.gaps.find(
     (g) => g.end >= state.distance - 40 && g.start <= state.distance + 520
   );
-  if (!target) return;
+  if (!target) {
+    showFeedback("NO GAP IN RANGE", "#fdba74", 0.8);
+    return;
+  }
   target.bridgeActive = true;
   target.bridgeTimer = target.bridgeDuration;
+  target.flash = 1;
+  target.closingWarned = false;
+  showFeedback("BRIDGE ACTIVATED!", "#22d3ee", 1.1);
 }
 
 function finishGame(reason, isVictory = false) {
@@ -299,14 +313,33 @@ function update(dt) {
   state.waveOffset = (state.waveOffset + state.speed * 0.25 * dt) % 80;
   state.score += state.speed * dt * 0.08;
 
-  // Update active temporary bridges
+  // Update active temporary bridges and smooth extend/retract animations
   for (const g of state.gaps) {
     if (g.bridgeActive) {
       g.bridgeTimer -= dt;
+      g.extend = Math.min(1, g.extend + dt * 4.5);
+      if (!g.closingWarned && g.bridgeTimer <= 1.0 && g.bridgeTimer > 0) {
+        g.closingWarned = true;
+        showFeedback("BRIDGE CLOSING!", "#fb923c", 0.9);
+      }
       if (g.bridgeTimer <= 0) {
         g.bridgeActive = false;
         g.bridgeTimer = 0;
       }
+    } else {
+      g.extend = Math.max(0, g.extend - dt * 3.8);
+    }
+
+    if (g.flash > 0) {
+      g.flash = Math.max(0, g.flash - dt * 2.6);
+    }
+  }
+
+  // Update floating feedback banner
+  if (state.feedback) {
+    state.feedback.timer -= dt;
+    if (state.feedback.timer <= 0) {
+      state.feedback = null;
     }
   }
 
@@ -475,22 +508,40 @@ function drawBridge() {
     if (yBottom < -40 || yTop > HEIGHT + 40) continue;
     const h = yBottom - yTop;
 
-    if (g.bridgeActive) {
-      const ratio = g.bridgeTimer / g.bridgeDuration;
-      ctx.save();
-      ctx.globalAlpha = ratio < 0.25 ? 0.55 + Math.sin(performance.now() * 0.03) * 0.35 : 0.92;
+    if (g.extend > 0.01) {
+      const eased = 1 - Math.pow(1 - g.extend, 3);
+      const ratio = g.bridgeActive ? g.bridgeTimer / g.bridgeDuration : 0;
+      const drawW = BRIDGE_WIDTH * eased;
+      const drawX = BRIDGE_X + (BRIDGE_WIDTH - drawW) / 2;
 
-      // Glowing temporary bridge deck
-      ctx.fillStyle = "rgba(14, 116, 144, 0.85)";
-      ctx.fillRect(BRIDGE_X, yTop, BRIDGE_WIDTH, h);
+      ctx.save();
+      const warnFlicker =
+        g.bridgeActive && ratio < 0.28
+          ? 0.58 + Math.sin(performance.now() * 0.035) * 0.32
+          : 0.94;
+      ctx.globalAlpha = warnFlicker * Math.min(1, g.extend * 1.4);
+
+      // Glowing temporary bridge deck expanding/retracting from center
+      ctx.fillStyle = "rgba(14, 116, 144, 0.88)";
+      ctx.fillRect(drawX, yTop, drawW, h);
+
+      // Trigger activation flash pulse
+      if (g.flash > 0) {
+        ctx.fillStyle = `rgba(165, 243, 252, ${g.flash * 0.55})`;
+        ctx.fillRect(drawX, yTop, drawW, h);
+      }
 
       // Cyan side rails
       ctx.fillStyle = "#22d3ee";
-      ctx.fillRect(BRIDGE_X - 4, yTop, 6, h);
-      ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 2, yTop, 6, h);
+      ctx.fillRect(drawX - 3, yTop, 6, h);
+      ctx.fillRect(drawX + drawW - 3, yTop, 6, h);
 
-      // Cross-beam energy ribs
-      ctx.strokeStyle = "rgba(165, 243, 252, 0.55)";
+      // Cross-beam energy ribs clipped to animated bridge width
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(drawX, yTop, drawW, h);
+      ctx.clip();
+      ctx.strokeStyle = "rgba(165, 243, 252, 0.58)";
       ctx.lineWidth = 3;
       for (let ry = yTop + 18; ry < yBottom - 10; ry += 26) {
         ctx.beginPath();
@@ -498,12 +549,19 @@ function drawBridge() {
         ctx.lineTo(BRIDGE_X + BRIDGE_WIDTH - 8, ry);
         ctx.stroke();
       }
+      ctx.restore();
 
-      // Remaining time bar across the bridge
-      ctx.fillStyle = "rgba(15, 23, 42, 0.65)";
-      ctx.fillRect(BRIDGE_X + 30, yTop + h / 2 - 5, BRIDGE_WIDTH - 60, 10);
-      ctx.fillStyle = ratio < 0.3 ? "#f97316" : "#22d3ee";
-      ctx.fillRect(BRIDGE_X + 30, yTop + h / 2 - 5, (BRIDGE_WIDTH - 60) * ratio, 10);
+      // Remaining time bar across the bridge (when active)
+      if (g.bridgeActive) {
+        const barW = Math.max(0, drawW - 60);
+        if (barW > 10) {
+          const barX = WIDTH / 2 - barW / 2;
+          ctx.fillStyle = "rgba(15, 23, 42, 0.7)";
+          ctx.fillRect(barX, yTop + h / 2 - 5, barW, 10);
+          ctx.fillStyle = ratio < 0.3 ? "#f97316" : "#22d3ee";
+          ctx.fillRect(barX, yTop + h / 2 - 5, barW * ratio, 10);
+        }
+      }
 
       ctx.restore();
     } else if (g.start <= state.distance + 520 && g.end >= state.distance - 40) {
@@ -682,6 +740,30 @@ function draw() {
     ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
     ctx.rotate(p.steerAngle);
     drawPlayerVehicle(p);
+    ctx.restore();
+  }
+
+  // Draw floating bridge trigger feedback banner
+  if (state.feedback) {
+    const f = state.feedback;
+    const progress = 1 - f.timer / f.duration;
+    const alpha = Math.min(1, f.timer * 3);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = "800 18px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const fy = HEIGHT * 0.22 - progress * 16;
+    const textW = ctx.measureText(f.text).width;
+    ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+    ctx.beginPath();
+    ctx.roundRect(WIDTH / 2 - textW / 2 - 16, fy - 17, textW + 32, 34, 999);
+    ctx.fill();
+    ctx.strokeStyle = f.color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, WIDTH / 2, fy + 1);
     ctx.restore();
   }
 }
