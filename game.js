@@ -25,38 +25,110 @@ const keys = new Set();
 const state = {
   running: false,
   gameOver: false,
+  victory: false,
   score: 0,
   speed: 280,
-  minSpeed: 200,
-  maxSpeed: 640,
-  scrollY: 0,
+  minSpeed: 180,
+  maxSpeed: 620,
+  distance: 0,
+  trackLength: 0,
   spawnTimer: 0,
-  coinTimer: 0,
   waveOffset: 0,
   lastTime: 0,
   player: {
     x: WIDTH / 2 - 22,
-    y: HEIGHT - 120,
+    y: HEIGHT - 130,
     w: 44,
     h: 76,
     steerSpeed: 340,
+    airborne: false,
+    jumpTimer: 0,
+    jumpDuration: 0.72,
   },
+  platforms: [],
   obstacles: [],
   coins: [],
 };
 
+function buildTrack() {
+  const platforms = [];
+  let cursor = 0;
+
+  // Segment specs: [length, gapAfter]
+  const segments = [
+    [900, 150],   // Starting platform
+    [760, 175],   // Platform 2
+    [820, 190],   // Platform 3
+    [700, 170],   // Platform 4
+    [880, 200],   // Platform 5
+    [780, 180],   // Platform 6
+    [820, 0],     // Finish platform
+  ];
+
+  segments.forEach(([length, gap], index) => {
+    platforms.push({
+      index,
+      start: cursor,
+      end: cursor + length,
+      length,
+      isStart: index === 0,
+      isFinish: index === segments.length - 1,
+    });
+    cursor += length + gap;
+  });
+
+  state.platforms = platforms;
+  state.trackLength = cursor - 260; // Finish line sits inside the last platform
+
+  // Place coins and obstacles along the platforms (avoid start/finish zones)
+  state.obstacles = [];
+  state.coins = [];
+  const colors = ["#ef4444", "#3b82f6", "#a855f7", "#14b8a6"];
+
+  platforms.forEach((plat) => {
+    const safeStart = plat.start + (plat.isStart ? 320 : 120);
+    const safeEnd = plat.end - (plat.isFinish ? 340 : 120);
+
+    for (let d = safeStart; d < safeEnd; d += 260) {
+      const lane = Math.floor(Math.random() * LANE_COUNT);
+      const isBarrier = Math.random() < 0.45;
+      const w = isBarrier ? LANE_WIDTH - 38 : 46;
+      const h = isBarrier ? 26 : 74;
+      const x = BRIDGE_X + lane * LANE_WIDTH + (LANE_WIDTH - w) / 2;
+
+      state.obstacles.push({
+        x,
+        dist: d,
+        w,
+        h,
+        type: isBarrier ? "barrier" : "car",
+        color: isBarrier ? "#f97316" : colors[Math.floor(Math.random() * colors.length)],
+      });
+
+      // Put a coin in a different lane near the obstacle
+      const coinLane = (lane + 1 + Math.floor(Math.random() * 2)) % LANE_COUNT;
+      state.coins.push({
+        x: BRIDGE_X + coinLane * LANE_WIDTH + LANE_WIDTH / 2,
+        dist: d + 40,
+        r: 13,
+      });
+    }
+  });
+}
+
 function resetGame() {
   state.running = true;
   state.gameOver = false;
+  state.victory = false;
   state.score = 0;
   state.speed = 280;
-  state.scrollY = 0;
-  state.spawnTimer = 0.8;
-  state.coinTimer = 1.1;
+  state.distance = 0;
   state.player.x = WIDTH / 2 - state.player.w / 2;
-  state.player.y = HEIGHT - 120;
-  state.obstacles = [];
-  state.coins = [];
+  state.player.y = HEIGHT - 130;
+  state.player.airborne = false;
+  state.player.jumpTimer = 0;
+
+  buildTrack();
 
   overlay.classList.add("hidden");
   updateHud();
@@ -64,19 +136,26 @@ function resetGame() {
   requestAnimationFrame(loop);
 }
 
-function endGame(reason) {
-  state.running = false;
-  state.gameOver = true;
+function triggerJump() {
+  if (!state.running || state.player.airborne) return;
+  state.player.airborne = true;
+  state.player.jumpTimer = state.player.jumpDuration;
+}
 
-  const finalScore = Math.floor(state.score);
+function finishGame(reason, isVictory = false) {
+  state.running = false;
+  state.gameOver = !isVictory;
+  state.victory = isVictory;
+
+  const finalScore = Math.floor(state.score + (isVictory ? 500 : 0));
   if (finalScore > bestScore) {
     bestScore = finalScore;
     localStorage.setItem(BEST_KEY, String(bestScore));
   }
 
-  overlayTitle.textContent = "Race Over";
-  overlayMessage.textContent = `${reason} Final score: ${finalScore}. Press Enter, Space, or click Restart to race again.`;
-  startBtn.textContent = "Restart Race";
+  overlayTitle.textContent = isVictory ? "Finish Line Reached!" : "Race Over";
+  overlayMessage.textContent = `${reason} Final score: ${finalScore}. Press Enter or click Restart to race again.`;
+  startBtn.textContent = isVictory ? "Race Again" : "Restart Race";
   overlay.classList.remove("hidden");
   updateHud();
 }
@@ -125,6 +204,14 @@ function rectsOverlap(a, b) {
   );
 }
 
+function distToScreenY(dist) {
+  return state.player.y + state.player.h * 0.5 - (dist - state.distance);
+}
+
+function isOnPlatform(dist) {
+  return state.platforms.some((p) => dist >= p.start && dist <= p.end);
+}
+
 function update(dt) {
   const p = state.player;
 
@@ -133,7 +220,7 @@ function update(dt) {
   } else if (keys.has("ArrowDown") || keys.has("KeyS")) {
     state.speed = Math.max(state.minSpeed, state.speed - 320 * dt);
   } else {
-    state.speed = Math.min(state.maxSpeed, state.speed + 8 * dt);
+    state.speed = Math.min(state.maxSpeed, state.speed + 6 * dt);
   }
 
   let moveX = 0;
@@ -141,59 +228,58 @@ function update(dt) {
   if (keys.has("ArrowRight") || keys.has("KeyD")) moveX += 1;
   p.x += moveX * p.steerSpeed * dt;
 
-  // Keep player on the bridge deck
+  // Keep player within bridge width
   const minX = BRIDGE_X + 6;
   const maxX = BRIDGE_X + BRIDGE_WIDTH - p.w - 6;
   if (p.x < minX) p.x = minX;
   if (p.x > maxX) p.x = maxX;
 
-  state.scrollY = (state.scrollY + state.speed * dt) % 100;
+  // Jump timer
+  if (p.airborne) {
+    p.jumpTimer -= dt;
+    if (p.jumpTimer <= 0) {
+      p.airborne = false;
+      p.jumpTimer = 0;
+    }
+  }
+
+  state.distance += state.speed * dt;
   state.waveOffset = (state.waveOffset + state.speed * 0.25 * dt) % 80;
   state.score += state.speed * dt * 0.08;
 
-  // Spawn obstacles
-  state.spawnTimer -= dt;
-  if (state.spawnTimer <= 0) {
-    spawnObstacle();
-    const difficulty = Math.min(0.65, state.score / 1500);
-    state.spawnTimer = Math.max(0.55, 1.35 - difficulty);
+  // Check if player fell into a gap between platforms
+  if (!p.airborne && !isOnPlatform(state.distance)) {
+    finishGame("You fell into the canyon gap! Press Space to jump next time.", false);
+    return;
   }
 
-  // Spawn coins
-  state.coinTimer -= dt;
-  if (state.coinTimer <= 0) {
-    spawnCoin();
-    state.coinTimer = 1.6 + Math.random() * 1.1;
+  // Check finish line
+  if (state.distance >= state.trackLength) {
+    finishGame("You crossed the finish line across all bridge platforms!", true);
+    return;
   }
 
-  // Update obstacles
-  for (let i = state.obstacles.length - 1; i >= 0; i--) {
-    const o = state.obstacles[i];
-    o.y += state.speed * o.speedFactor * dt;
-
-    if (rectsOverlap(p, o)) {
-      endGame(o.type === "barrier" ? "You hit a bridge barrier!" : "You crashed into traffic!");
-      return;
-    }
-
-    if (o.y > HEIGHT + 40) {
-      state.obstacles.splice(i, 1);
+  // Check obstacle collisions (only when on the ground)
+  if (!p.airborne) {
+    for (const o of state.obstacles) {
+      const oy = distToScreenY(o.dist) - o.h / 2;
+      if (oy > HEIGHT || oy + o.h < 0) continue;
+      if (rectsOverlap(p, { x: o.x, y: oy, w: o.w, h: o.h })) {
+        finishGame(o.type === "barrier" ? "You hit a bridge barrier!" : "You crashed into traffic!", false);
+        return;
+      }
     }
   }
 
-  // Update coins
+  // Collect coins
   for (let i = state.coins.length - 1; i >= 0; i--) {
     const c = state.coins[i];
-    c.y += state.speed * dt;
+    const cy = distToScreenY(c.dist);
+    if (cy > HEIGHT + 30 || cy < -30) continue;
 
-    const coinBox = { x: c.x - c.r, y: c.y - c.r, w: c.r * 2, h: c.r * 2 };
+    const coinBox = { x: c.x - c.r, y: cy - c.r, w: c.r * 2, h: c.r * 2 };
     if (rectsOverlap(p, coinBox)) {
       state.score += 50;
-      state.coins.splice(i, 1);
-      continue;
-    }
-
-    if (c.y > HEIGHT + 30) {
       state.coins.splice(i, 1);
     }
   }
@@ -236,46 +322,88 @@ function drawWater() {
   }
 }
 
+function drawCheckeredLine(y, label, accentColor) {
+  const rows = 2;
+  const cellW = 23;
+  const cellH = 14;
+  const cols = Math.ceil(BRIDGE_WIDTH / cellW);
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = (r + c) % 2 === 0 ? "#f8fafc" : "#0f172a";
+      ctx.fillRect(BRIDGE_X + c * cellW, y + r * cellH, cellW, cellH);
+    }
+  }
+
+  ctx.fillStyle = accentColor;
+  ctx.font = "800 18px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(label, WIDTH / 2, y - 6);
+}
+
 function drawBridge() {
-  // Bridge shadow on canyon floor
-  ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
-  ctx.fillRect(BRIDGE_X + 14, 0, BRIDGE_WIDTH, HEIGHT);
+  for (const plat of state.platforms) {
+    const yBottom = distToScreenY(plat.start);
+    const yTop = distToScreenY(plat.end);
 
-  // Dark asphalt deck
-  ctx.fillStyle = "#1f1d2b";
-  ctx.fillRect(BRIDGE_X, 0, BRIDGE_WIDTH, HEIGHT);
+    if (yBottom < -40 || yTop > HEIGHT + 40) continue;
 
-  // Shoulders
-  ctx.fillStyle = "#3f384d";
-  ctx.fillRect(BRIDGE_X, 0, 12, HEIGHT);
-  ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 12, 0, 12, HEIGHT);
+    const h = yBottom - yTop;
 
-  // Glowing sunset guardrails
-  ctx.fillStyle = "#fb923c";
-  ctx.fillRect(BRIDGE_X - 7, 0, 7, HEIGHT);
-  ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH, 0, 7, HEIGHT);
+    // Platform drop shadow over the canyon gap
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fillRect(BRIDGE_X + 14, yTop + 14, BRIDGE_WIDTH, h);
 
-  // Railing posts
-  ctx.fillStyle = "#7c2d12";
-  for (let y = -100; y < HEIGHT + 100; y += 50) {
-    const py = y + state.scrollY;
-    ctx.fillRect(BRIDGE_X - 10, py, 12, 10);
-    ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 2, py, 12, 10);
-  }
+    // Asphalt deck
+    ctx.fillStyle = "#1f1d2b";
+    ctx.fillRect(BRIDGE_X, yTop, BRIDGE_WIDTH, h);
 
-  // Amber lane markings
-  ctx.strokeStyle = "rgba(253, 186, 116, 0.7)";
-  ctx.lineWidth = 4;
-  ctx.setLineDash([28, 22]);
-  ctx.lineDashOffset = -state.scrollY;
-  for (let i = 1; i < LANE_COUNT; i++) {
-    const lx = BRIDGE_X + i * LANE_WIDTH;
+    // Shoulders
+    ctx.fillStyle = "#3f384d";
+    ctx.fillRect(BRIDGE_X, yTop, 12, h);
+    ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 12, yTop, 12, h);
+
+    // Glowing sunset guardrails
+    ctx.fillStyle = "#fb923c";
+    ctx.fillRect(BRIDGE_X - 7, yTop, 7, h);
+    ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH, yTop, 7, h);
+
+    // Front & back concrete edge strips (highlights gaps clearly)
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillRect(BRIDGE_X, yTop, BRIDGE_WIDTH, 8);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(BRIDGE_X, yBottom - 8, BRIDGE_WIDTH, 8);
+
+    // Lane markings clipped to this platform
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(lx, 0);
-    ctx.lineTo(lx, HEIGHT);
-    ctx.stroke();
+    ctx.rect(BRIDGE_X, yTop + 8, BRIDGE_WIDTH, Math.max(0, h - 16));
+    ctx.clip();
+    ctx.strokeStyle = "rgba(253, 186, 116, 0.7)";
+    ctx.lineWidth = 4;
+    ctx.setLineDash([28, 22]);
+    ctx.lineDashOffset = state.distance;
+    for (let i = 1; i < LANE_COUNT; i++) {
+      const lx = BRIDGE_X + i * LANE_WIDTH;
+      ctx.beginPath();
+      ctx.moveTo(lx, yTop);
+      ctx.lineTo(lx, yBottom);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Starting line on first platform
+    if (plat.isStart) {
+      drawCheckeredLine(distToScreenY(plat.start + 120), "START", "#22d3ee");
+    }
+
+    // Finishing line on final platform
+    if (plat.isFinish) {
+      drawCheckeredLine(distToScreenY(state.trackLength), "FINISH", "#facc15");
+    }
   }
-  ctx.setLineDash([]);
 }
 
 function drawCar(x, y, w, h, color, isPlayer = false) {
@@ -304,24 +432,30 @@ function drawCar(x, y, w, h, color, isPlayer = false) {
 
 function drawObstacles() {
   for (const o of state.obstacles) {
+    const oy = distToScreenY(o.dist) - o.h / 2;
+    if (oy > HEIGHT + 40 || oy + o.h < -40) continue;
+
     if (o.type === "barrier") {
       ctx.fillStyle = o.color;
-      ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.fillRect(o.x, oy, o.w, o.h);
       ctx.fillStyle = "#f8fafc";
       for (let sx = o.x + 8; sx < o.x + o.w - 8; sx += 24) {
-        ctx.fillRect(sx, o.y + 4, 10, o.h - 8);
+        ctx.fillRect(sx, oy + 4, 10, o.h - 8);
       }
     } else {
-      drawCar(o.x, o.y, o.w, o.h, o.color, false);
+      drawCar(o.x, oy, o.w, o.h, o.color, false);
     }
   }
 }
 
 function drawCoins() {
   for (const c of state.coins) {
+    const cy = distToScreenY(c.dist);
+    if (cy > HEIGHT + 30 || cy < -30) continue;
+
     ctx.fillStyle = "#facc15";
     ctx.beginPath();
-    ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+    ctx.arc(c.x, cy, c.r, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = "#fef08a";
@@ -332,7 +466,7 @@ function drawCoins() {
     ctx.font = "bold 12px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("$", c.x, c.y + 1);
+    ctx.fillText("$", c.x, cy + 1);
   }
 }
 
@@ -341,7 +475,27 @@ function draw() {
   drawBridge();
   drawCoins();
   drawObstacles();
-  drawCar(state.player.x, state.player.y, state.player.w, state.player.h, "#22c55e", true);
+
+  const p = state.player;
+  if (p.airborne) {
+    const progress = 1 - p.jumpTimer / p.jumpDuration;
+    const lift = Math.sin(progress * Math.PI);
+    const scale = 1 + lift * 0.24;
+
+    // Shadow on the road/gap below
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.beginPath();
+    ctx.roundRect(p.x + 6, p.y + 10 + lift * 14, p.w, p.h, 8);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(p.x + p.w / 2, p.y + p.h / 2 - lift * 18);
+    ctx.scale(scale, scale);
+    drawCar(-p.w / 2, -p.h / 2, p.w, p.h, "#22c55e", true);
+    ctx.restore();
+  } else {
+    drawCar(p.x, p.y, p.w, p.h, "#22c55e", true);
+  }
 }
 
 function loop(now) {
@@ -362,7 +516,9 @@ window.addEventListener("keydown", (e) => {
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
     e.preventDefault();
   }
-  if (!state.running && (e.code === "Enter" || e.code === "Space")) {
+  if (state.running && e.code === "Space") {
+    triggerJump();
+  } else if (!state.running && (e.code === "Enter" || e.code === "Space")) {
     resetGame();
   }
 });
@@ -373,5 +529,6 @@ window.addEventListener("keyup", (e) => {
 
 startBtn.addEventListener("click", resetGame);
 
-// Initial static frame
+// Build initial track preview
+buildTrack();
 draw();
