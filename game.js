@@ -40,7 +40,10 @@ const state = {
     y: HEIGHT - 130,
     w: 44,
     h: 76,
-    steerSpeed: 340,
+    vx: 0,
+    steerAccel: 1850,
+    steerFriction: 9.5,
+    maxSteerSpeed: 380,
     steerAngle: 0,
     airborne: false,
     jumpTimer: 0,
@@ -126,6 +129,7 @@ function resetGame() {
   state.distance = 120; // Position vehicle right at the starting line
   state.player.x = WIDTH / 2 - state.player.w / 2;
   state.player.y = HEIGHT - 130;
+  state.player.vx = 0;
   state.player.steerAngle = 0;
   state.player.airborne = false;
   state.player.jumpTimer = 0;
@@ -217,27 +221,46 @@ function isOnPlatform(dist) {
 function update(dt) {
   const p = state.player;
 
+  // Acceleration, braking, and gentle coasting drag
   if (keys.has("ArrowUp") || keys.has("KeyW")) {
-    state.speed = Math.min(state.maxSpeed, state.speed + 260 * dt);
+    state.speed = Math.min(state.maxSpeed, state.speed + 340 * dt);
   } else if (keys.has("ArrowDown") || keys.has("KeyS")) {
-    state.speed = Math.max(state.minSpeed, state.speed - 320 * dt);
+    state.speed = Math.max(state.minSpeed, state.speed - 440 * dt);
   } else {
-    state.speed = Math.min(state.maxSpeed, state.speed + 6 * dt);
+    // Coast smoothly toward cruising speed
+    const cruiseSpeed = 280;
+    state.speed += (cruiseSpeed - state.speed) * Math.min(1, dt * 0.8);
   }
 
+  // Smooth horizontal steering with acceleration & friction
   let moveX = 0;
   if (keys.has("ArrowLeft") || keys.has("KeyA")) moveX -= 1;
   if (keys.has("ArrowRight") || keys.has("KeyD")) moveX += 1;
-  p.x += moveX * p.steerSpeed * dt;
+
+  if (moveX !== 0) {
+    p.vx += moveX * p.steerAccel * dt;
+    p.vx = Math.max(-p.maxSteerSpeed, Math.min(p.maxSteerSpeed, p.vx));
+  } else {
+    p.vx *= Math.max(0, 1 - p.steerFriction * dt);
+    if (Math.abs(p.vx) < 4) p.vx = 0;
+  }
+
+  p.x += p.vx * dt;
+
   // Smooth steering tilt for responsive movement feel
-  const targetAngle = moveX * 0.14;
+  const targetAngle = (p.vx / p.maxSteerSpeed) * 0.16;
   p.steerAngle += (targetAngle - p.steerAngle) * Math.min(1, dt * 12);
 
-  // Keep player within bridge width
-  const minX = BRIDGE_X + 6;
-  const maxX = BRIDGE_X + BRIDGE_WIDTH - p.w - 6;
-  if (p.x < minX) p.x = minX;
-  if (p.x > maxX) p.x = maxX;
+  // Strict movement boundaries within the bridge deck
+  const minX = BRIDGE_X + 12;
+  const maxX = BRIDGE_X + BRIDGE_WIDTH - p.w - 12;
+  if (p.x < minX) {
+    p.x = minX;
+    p.vx = 0;
+  } else if (p.x > maxX) {
+    p.x = maxX;
+    p.vx = 0;
+  }
 
   // Jump timer
   if (p.airborne) {
