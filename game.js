@@ -4,6 +4,7 @@ const ctx = canvas.getContext("2d");
 const scoreEl = document.getElementById("score");
 const bestEl = document.getElementById("best");
 const speedEl = document.getElementById("speed");
+const bridgeTimerEl = document.getElementById("bridgeTimer");
 const overlay = document.getElementById("overlay");
 const overlayTitle = document.getElementById("overlayTitle");
 const overlayMessage = document.getElementById("overlayMessage");
@@ -207,6 +208,15 @@ function updateHud() {
   scoreEl.textContent = Math.floor(state.score);
   bestEl.textContent = bestScore;
   speedEl.textContent = `${Math.round(state.speed * 0.35)} km/h`;
+
+  const activeGap = state.gaps.find((g) => g.bridgeActive);
+  if (activeGap) {
+    bridgeTimerEl.textContent = `${activeGap.bridgeTimer.toFixed(1)}s`;
+    bridgeTimerEl.style.color = activeGap.bridgeTimer <= 1.0 ? "#fb923c" : "#22d3ee";
+  } else {
+    bridgeTimerEl.textContent = "READY";
+    bridgeTimerEl.style.color = "";
+  }
 }
 
 function spawnObstacle() {
@@ -551,7 +561,7 @@ function drawBridge() {
       }
       ctx.restore();
 
-      // Remaining time bar across the bridge (when active)
+      // Remaining time bar & numeric countdown across the bridge (when active)
       if (g.bridgeActive) {
         const barW = Math.max(0, drawW - 60);
         if (barW > 10) {
@@ -560,6 +570,12 @@ function drawBridge() {
           ctx.fillRect(barX, yTop + h / 2 - 5, barW, 10);
           ctx.fillStyle = ratio < 0.3 ? "#f97316" : "#22d3ee";
           ctx.fillRect(barX, yTop + h / 2 - 5, barW * ratio, 10);
+
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "800 13px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(`${g.bridgeTimer.toFixed(1)}s`, WIDTH / 2, yTop + h / 2 - 9);
         }
       }
 
