@@ -14,34 +14,54 @@ const overlayMessage = document.getElementById("overlayMessage");
 const startBtn = document.getElementById("startBtn");
 const restartBtn = document.getElementById("restartBtn");
 const nextLevelBtn = document.getElementById("nextLevelBtn");
+const menuBtn = document.getElementById("menuBtn");
+const overlayStats = document.getElementById("overlayStats");
+const summaryLevel = document.getElementById("summaryLevel");
+const summaryScore = document.getElementById("summaryScore");
+const summaryBest = document.getElementById("summaryBest");
 
 function updateMenuButtons() {
+  overlay.classList.remove("overlay-win", "overlay-lose");
+
   if (state.mode === "menu") {
+    overlayStats.classList.add("hidden");
     startBtn.textContent = "Start Race";
     startBtn.classList.remove("hidden");
     restartBtn.classList.add("hidden");
     nextLevelBtn.classList.add("hidden");
+    menuBtn.classList.add("hidden");
   } else if (state.mode === "paused") {
+    overlayStats.classList.add("hidden");
     startBtn.textContent = "Resume Race";
     startBtn.classList.remove("hidden");
     restartBtn.textContent = "Restart";
     restartBtn.classList.remove("hidden");
     nextLevelBtn.classList.add("hidden");
+    menuBtn.classList.toggle("hidden", state.level === 1);
   } else if (state.mode === "won") {
+    overlay.classList.add("overlay-win");
+    overlayStats.classList.remove("hidden");
     startBtn.classList.add("hidden");
-    restartBtn.textContent = "Restart Level";
+    restartBtn.textContent = state.level === 1 ? "Replay Level 1" : "Replay Level 2";
     restartBtn.classList.remove("hidden");
     if (state.level === 1) {
       nextLevelBtn.textContent = "Next Level (Level 2)";
       nextLevelBtn.classList.remove("hidden");
+      menuBtn.classList.add("hidden");
     } else {
       nextLevelBtn.classList.add("hidden");
+      menuBtn.textContent = "Back to Level 1";
+      menuBtn.classList.remove("hidden");
     }
   } else if (state.mode === "lost") {
+    overlay.classList.add("overlay-lose");
+    overlayStats.classList.remove("hidden");
     startBtn.classList.add("hidden");
-    restartBtn.textContent = "Restart Race";
+    restartBtn.textContent = state.level === 1 ? "Try Level 1 Again" : "Try Level 2 Again";
     restartBtn.classList.remove("hidden");
     nextLevelBtn.classList.add("hidden");
+    menuBtn.textContent = "Back to Level 1";
+    menuBtn.classList.toggle("hidden", state.level === 1);
   }
 }
 
@@ -326,11 +346,27 @@ function finishGame(reason, isVictory = false) {
     localStorage.setItem(BEST_KEY, String(bestScore));
   }
 
+  overlayBadge.textContent = isVictory
+    ? `LEVEL ${state.level} • VICTORY`
+    : `LEVEL ${state.level} • GAME OVER`;
+  summaryLevel.textContent = String(state.level);
+  summaryScore.textContent = String(finalScore);
+  summaryBest.textContent = String(bestScore);
+
   const hasNextLevel = isVictory && state.level === 1;
-  overlayTitle.textContent = isVictory ? `Level ${state.level} Complete!` : "Race Over";
-  overlayMessage.textContent = isVictory
-    ? `${reason} Bonus: +500 • Final score: ${finalScore}.${hasNextLevel ? " Ready for shifting platforms in Level 2?" : " Click Restart Level to replay."}`
-    : `${reason} Final score: ${finalScore}. Click Restart Race to try again.`;
+  if (isVictory && state.level === 1) {
+    overlayTitle.textContent = "Level 1 Complete!";
+    overlayMessage.textContent = `${reason} Bonus: +500! Ready for the shifting platforms and countdown timer in Level 2?`;
+  } else if (isVictory && state.level === 2) {
+    overlayTitle.textContent = "Champion! Level 2 Complete!";
+    overlayMessage.textContent = `You conquered all shifting platforms and beat the clock! Bonus: +500!`;
+  } else if (!isVictory && state.level === 1) {
+    overlayTitle.textContent = "Level 1 Failed";
+    overlayMessage.textContent = `${reason} Use B / E to deploy temporary bridges across gaps and try again.`;
+  } else {
+    overlayTitle.textContent = "Level 2 Failed";
+    overlayMessage.textContent = `${reason} Stay centered on the shifting platforms and watch the countdown clock.`;
+  }
   updateMenuButtons();
   overlay.classList.remove("hidden");
   updateHud();
@@ -1067,6 +1103,10 @@ restartBtn.addEventListener("click", () => {
 
 nextLevelBtn.addEventListener("click", () => {
   resetGame(2);
+});
+
+menuBtn.addEventListener("click", () => {
+  resetGame(1);
 });
 
 // Build initial track preview with player at the starting line
