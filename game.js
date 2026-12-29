@@ -261,9 +261,38 @@ function distToScreenY(dist) {
   return state.player.y + state.player.h * 0.5 - (dist - state.distance);
 }
 
-function isOnPlatform(dist) {
-  if (state.platforms.some((p) => dist >= p.start && dist <= p.end)) return true;
-  return state.gaps.some((g) => g.bridgeActive && dist >= g.start && dist <= g.end);
+function getBridgeBounds(gap) {
+  const eased = 1 - Math.pow(1 - gap.extend, 3);
+  const drawW = BRIDGE_WIDTH * eased;
+  const drawX = BRIDGE_X + (BRIDGE_WIDTH - drawW) / 2;
+  return { x: drawX, w: drawW, left: drawX, right: drawX + drawW };
+}
+
+function isPointSupported(dist, playerLeft, playerRight) {
+  // Supported by a solid road platform
+  const onRoad = state.platforms.some((p) => dist >= p.start && dist <= p.end);
+  if (onRoad && playerLeft >= BRIDGE_X && playerRight <= BRIDGE_X + BRIDGE_WIDTH) {
+    return true;
+  }
+
+  // Supported by an active temporary bridge (only once sufficiently extended)
+  return state.gaps.some((g) => {
+    if (!g.bridgeActive || g.extend < 0.35) return false;
+    if (dist < g.start || dist > g.end) return false;
+    const bounds = getBridgeBounds(g);
+    return playerLeft >= bounds.left && playerRight <= bounds.right;
+  });
+}
+
+function isVehicleSupported() {
+  const p = state.player;
+  const halfLen = p.h * 0.3;
+  const left = p.x + 6;
+  const right = p.x + p.w - 6;
+  return (
+    isPointSupported(state.distance - halfLen, left, right) ||
+    isPointSupported(state.distance + halfLen, left, right)
+  );
 }
 
 function update(dt) {
@@ -353,9 +382,9 @@ function update(dt) {
     }
   }
 
-  // Check if player fell into a gap between platforms
-  if (!p.airborne && !isOnPlatform(state.distance)) {
-    finishGame("You fell into the canyon gap! Press B/E to deploy the bridge or Space to jump.", false);
+  // Check collision with roads, platforms, and active temporary bridges
+  if (!p.airborne && !isVehicleSupported()) {
+    finishGame("No active bridge beneath you! Press B/E to deploy the bridge or Space to jump.", false);
     return;
   }
 
