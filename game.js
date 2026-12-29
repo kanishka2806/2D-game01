@@ -6,6 +6,7 @@ const bestEl = document.getElementById("best");
 const speedEl = document.getElementById("speed");
 const bridgeTimerEl = document.getElementById("bridgeTimer");
 const overlay = document.getElementById("overlay");
+const overlayBadge = document.getElementById("overlayBadge");
 const overlayTitle = document.getElementById("overlayTitle");
 const overlayMessage = document.getElementById("overlayMessage");
 const startBtn = document.getElementById("startBtn");
@@ -24,6 +25,7 @@ bestEl.textContent = bestScore;
 const keys = new Set();
 
 const state = {
+  level: 1,
   mode: "menu", // "menu" | "playing" | "paused" | "won" | "lost"
   running: false,
   gameOver: false,
@@ -36,6 +38,7 @@ const state = {
   trackLength: 0,
   spawnTimer: 0,
   waveOffset: 0,
+  time: 0,
   lastTime: 0,
   player: {
     x: WIDTH / 2 - 22,
@@ -58,23 +61,60 @@ const state = {
   feedback: null, // { text, color, timer, duration }
 };
 
+function getPlatformOffset(plat) {
+  if (!plat || !plat.shiftAmp) return 0;
+  return Math.sin(state.time * plat.shiftSpeed + plat.shiftPhase) * plat.shiftAmp;
+}
+
+function getPlatformX(plat) {
+  return BRIDGE_X + getPlatformOffset(plat);
+}
+
+function getGapBounds(gap) {
+  const fromPlat = state.platforms[gap.number - 1];
+  const toPlat = state.platforms[gap.number];
+  const offset = ((fromPlat ? getPlatformOffset(fromPlat) : 0) + (toPlat ? getPlatformOffset(toPlat) : 0)) / 2;
+  const baseX = BRIDGE_X + offset;
+  const eased = 1 - Math.pow(1 - gap.extend, 3);
+  const drawW = BRIDGE_WIDTH * eased;
+  const drawX = baseX + (BRIDGE_WIDTH - drawW) / 2;
+  return { baseX, x: drawX, w: drawW, left: drawX, right: drawX + drawW };
+}
+
 function buildTrack() {
   const platforms = [];
   const gaps = [];
   let cursor = 0;
 
-  // Level 1 (Beginner): 7 platforms with 6 easy bridge-crossing challenges
-  const segments = [
-    [940, 115],   // Platform 1 -> Bridge 1
-    [640, 120],   // Platform 2 -> Bridge 2
-    [680, 125],   // Platform 3 -> Bridge 3
-    [620, 120],   // Platform 4 -> Bridge 4
-    [700, 130],   // Platform 5 -> Bridge 5
-    [640, 125],   // Platform 6 -> Bridge 6
-    [760, 0],     // Finish platform
-  ];
+  const isLevel2 = state.level === 2;
+  const bridgeDuration = isLevel2 ? 3.2 : 4.5;
+
+  // Level 1 (Beginner): 7 platforms, 6 easy gaps
+  // Level 2 (Challenge): 9 platforms, 8 wider gaps + shifting stage geometry
+  const segments = isLevel2
+    ? [
+        [780, 155],
+        [540, 175],
+        [520, 190],
+        [500, 180],
+        [560, 195],
+        [500, 185],
+        [520, 190],
+        [500, 175],
+        [680, 0],
+      ]
+    : [
+        [940, 115],   // Platform 1 -> Bridge 1
+        [640, 120],   // Platform 2 -> Bridge 2
+        [680, 125],   // Platform 3 -> Bridge 3
+        [620, 120],   // Platform 4 -> Bridge 4
+        [700, 130],   // Platform 5 -> Bridge 5
+        [640, 125],   // Platform 6 -> Bridge 6
+        [760, 0],     // Finish platform
+      ];
 
   segments.forEach(([length, gap], index) => {
+    const canShift = isLevel2 && index > 0 && index < segments.length - 1;
     platforms.push({
       index,
       start: cursor,
@@ -82,6 +122,9 @@ function buildTrack() {
       length,
       isStart: index === 0,
       isFinish: index === segments.length - 1,
+      shiftAmp: canShift ? 34 + (index % 3) * 14 : 0,
+      shiftSpeed: canShift ? 1.15 + (index % 2) * 0.35 : 0,
+      shiftPhase: index * 1.4,
     });
     if (gap > 0) {
       gaps.push({
@@ -90,7 +133,7 @@ function buildTrack() {
         end: cursor + length + gap,
         bridgeActive: false,
         bridgeTimer: 0,
-        bridgeDuration: 4.5,
+        bridgeDuration,
         extend: 0,      // 0 = retracted, 1 = fully extended
         flash: 0,       // 0..1 trigger pulse glow
         closingWarned: false,
@@ -103,59 +146,77 @@ function buildTrack() {
   state.gaps = gaps;
   state.trackLength = cursor - 260; // Finish line sits inside the last platform
 
-  // Level 1 hazards: none on platform 1, at most 1 easy obstacle on middle platforms
+  // Hazards & coins tailored to each level
   state.obstacles = [];
   state.coins = [];
   const colors = ["#ef4444", "#3b82f6", "#a855f7", "#14b8a6"];
 
   platforms.forEach((plat) => {
     if (plat.isStart) {
-      // Friendly coin trail along the tutorial platform
-      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 340, r: 13 });
-      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 540, r: 13 });
-      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 740, r: 13 });
+      state.coins.push({ platIndex: plat.index, localX: BRIDGE_WIDTH * 0.5, dist: plat.start + 340, r: 13 });
+      state.coins.push({ platIndex: plat.index, localX: BRIDGE_WIDTH * 0.5, dist: plat.start + 540, r: 13 });
+      if (!isLevel2) {
+        state.coins.push({ platIndex: plat.index, localX: BRIDGE_WIDTH * 0.5, dist: plat.start + 740, r: 13 });
+      }
       return;
     }
 
-    const midDist = plat.start + plat.length * 0.45;
-    if (!plat.isFinish) {
-      const lane = plat.index % LANE_COUNT;
-      const isBarrier = plat.index % 2 === 1;
+    if (plat.isFinish) {
+      state.coins.push({ platIndex: plat.index, localX: LANE_WIDTH * 0.5, dist: plat.start + 200, r: 13 });
+      state.coins.push({ platIndex: plat.index, localX: LANE_WIDTH * 1.5, dist: plat.start + 200, r: 13 });
+      state.coins.push({ platIndex: plat.index, localX: LANE_WIDTH * 2.5, dist: plat.start + 200, r: 13 });
+      return;
+    }
+
+    const obstacleSpots = isLevel2
+      ? [plat.start + plat.length * 0.32, plat.start + plat.length * 0.68]
+      : [plat.start + plat.length * 0.45];
+
+    obstacleSpots.forEach((d, spotIdx) => {
+      const lane = (plat.index + spotIdx * 2) % LANE_COUNT;
+      const isBarrier = (plat.index + spotIdx) % 2 === 1;
       const w = isBarrier ? LANE_WIDTH - 46 : 46;
       const h = isBarrier ? 26 : 74;
-      const x = BRIDGE_X + lane * LANE_WIDTH + (LANE_WIDTH - w) / 2;
+      const localX = lane * LANE_WIDTH + (LANE_WIDTH - w) / 2;
 
       state.obstacles.push({
-        x,
-        dist: midDist,
+        platIndex: plat.index,
+        localX,
+        dist: d,
         w,
         h,
         type: isBarrier ? "barrier" : "car",
-        color: isBarrier ? "#f97316" : colors[plat.index % colors.length],
+        color: isBarrier ? "#f97316" : colors[(plat.index + spotIdx) % colors.length],
       });
 
       const coinLane = (lane + 1) % LANE_COUNT;
       state.coins.push({
-        x: BRIDGE_X + coinLane * LANE_WIDTH + LANE_WIDTH / 2,
-        dist: midDist,
+        platIndex: plat.index,
+        localX: coinLane * LANE_WIDTH + LANE_WIDTH / 2,
+        dist: d,
         r: 13,
       });
-    } else {
-      // Celebration coins leading into the finish line
-      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 0.5, dist: plat.start + 220, r: 13 });
-      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 1.5, dist: plat.start + 220, r: 13 });
-      state.coins.push({ x: BRIDGE_X + LANE_WIDTH * 2.5, dist: plat.start + 220, r: 13 });
-    }
+    });
   });
+
+  if (overlayBadge) {
+    overlayBadge.textContent = isLevel2
+      ? "LEVEL 2 • SHIFTING CANYON"
+      : "LEVEL 1 • SUNSET CANYON";
+  }
 }
 
-function resetGame() {
+function resetGame(nextLevel) {
+  if (typeof nextLevel === "number") {
+    state.level = nextLevel;
+  }
   state.mode = "playing";
   state.running = true;
   state.gameOver = false;
   state.victory = false;
   state.score = 0;
-  state.speed = 280;
+  state.speed = state.level === 2 ? 320 : 280;
+  state.time = 0;
   state.distance = 120; // Position vehicle right at the starting line
   state.player.x = WIDTH / 2 - state.player.w / 2;
   state.player.y = HEIGHT - 130;
@@ -229,11 +290,12 @@ function finishGame(reason, isVictory = false) {
     localStorage.setItem(BEST_KEY, String(bestScore));
   }
 
-  overlayTitle.textContent = isVictory ? "Level 1 Complete!" : "Race Over";
+  const hasNextLevel = isVictory && state.level === 1;
+  overlayTitle.textContent = isVictory ? `Level ${state.level} Complete!` : "Race Over";
   overlayMessage.textContent = isVictory
-    ? `${reason} Bonus: +500 • Final score: ${finalScore}. Press Enter or click Race Again to replay.`
+    ? `${reason} Bonus: +500 • Final score: ${finalScore}.${hasNextLevel ? " Ready for shifting platforms in Level 2?" : " Press Enter or click Race Again to replay."}`
     : `${reason} Final score: ${finalScore}. Press Enter or click Restart to race again.`;
-  startBtn.textContent = isVictory ? "Race Again" : "Restart Race";
+  startBtn.textContent = hasNextLevel ? "Next Level (Level 2)" : isVictory ? "Race Again" : "Restart Race";
   overlay.classList.remove("hidden");
   updateHud();
 }
@@ -295,25 +357,20 @@ function distToScreenY(dist) {
   return state.player.y + state.player.h * 0.5 - (dist - state.distance);
 }
 
-function getBridgeBounds(gap) {
-  const eased = 1 - Math.pow(1 - gap.extend, 3);
-  const drawW = BRIDGE_WIDTH * eased;
-  const drawX = BRIDGE_X + (BRIDGE_WIDTH - drawW) / 2;
-  return { x: drawX, w: drawW, left: drawX, right: drawX + drawW };
-}
-
 function isPointSupported(dist, playerLeft, playerRight) {
-  // Supported by a solid road platform
-  const onRoad = state.platforms.some((p) => dist >= p.start && dist <= p.end);
-  if (onRoad && playerLeft >= BRIDGE_X && playerRight <= BRIDGE_X + BRIDGE_WIDTH) {
-    return true;
-  }
+  // Supported by a solid (possibly shifting) road platform
+  const onRoad = state.platforms.some((p) => {
+    if (dist < p.start || dist > p.end) return false;
+    const px = getPlatformX(p);
+    return playerLeft >= px && playerRight <= px + BRIDGE_WIDTH;
+  });
+  if (onRoad) return true;
 
   // Supported by an active temporary bridge (only once sufficiently extended)
   return state.gaps.some((g) => {
     if (!g.bridgeActive || g.extend < 0.35) return false;
     if (dist < g.start || dist > g.end) return false;
-    const bounds = getBridgeBounds(g);
+    const bounds = getGapBounds(g);
     return playerLeft >= bounds.left && playerRight <= bounds.right;
   });
 }
@@ -362,9 +419,9 @@ function update(dt) {
   const targetAngle = (p.vx / p.maxSteerSpeed) * 0.16;
   p.steerAngle += (targetAngle - p.steerAngle) * Math.min(1, dt * 12);
 
-  // Strict movement boundaries within the bridge deck
-  const minX = BRIDGE_X + 12;
-  const maxX = BRIDGE_X + BRIDGE_WIDTH - p.w - 12;
+  // Allow steering across the shifting canyon geometry in Level 2
+  const minX = state.level === 2 ? 28 : BRIDGE_X + 12;
+  const maxX = state.level === 2 ? WIDTH - p.w - 28 : BRIDGE_X + BRIDGE_WIDTH - p.w - 12;
   if (p.x < minX) {
     p.x = minX;
     p.vx = 0;
@@ -382,6 +439,7 @@ function update(dt) {
     }
   }
 
+  state.time += dt;
   state.distance += state.speed * dt;
   state.waveOffset = (state.waveOffset + state.speed * 0.25 * dt) % 80;
   state.score += state.speed * dt * 0.08;
@@ -433,7 +491,8 @@ function update(dt) {
     for (const o of state.obstacles) {
       const oy = distToScreenY(o.dist) - o.h / 2;
       if (oy > HEIGHT || oy + o.h < 0) continue;
-      if (rectsOverlap(p, { x: o.x, y: oy, w: o.w, h: o.h })) {
+      const ox = getPlatformX(state.platforms[o.platIndex]) + o.localX;
+      if (rectsOverlap(p, { x: ox, y: oy, w: o.w, h: o.h })) {
         finishGame(o.type === "barrier" ? "You hit a bridge barrier!" : "You crashed into traffic!", false);
         return;
       }
@@ -445,8 +504,9 @@ function update(dt) {
     const c = state.coins[i];
     const cy = distToScreenY(c.dist);
     if (cy > HEIGHT + 30 || cy < -30) continue;
+    const cx = getPlatformX(state.platforms[c.platIndex]) + c.localX;
 
-    const coinBox = { x: c.x - c.r, y: cy - c.r, w: c.r * 2, h: c.r * 2 };
+    const coinBox = { x: cx - c.r, y: cy - c.r, w: c.r * 2, h: c.r * 2 };
     if (rectsOverlap(p, coinBox)) {
       state.score += 50;
       state.coins.splice(i, 1);
@@ -491,7 +551,7 @@ function drawWater() {
   }
 }
 
-function drawCheckeredLine(y, label, accentColor) {
+function drawCheckeredLine(x, y, label, accentColor) {
   const rows = 2;
   const cellW = 23;
   const cellH = 14;
@@ -500,7 +560,7 @@ function drawCheckeredLine(y, label, accentColor) {
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       ctx.fillStyle = (r + c) % 2 === 0 ? "#f8fafc" : "#0f172a";
-      ctx.fillRect(BRIDGE_X + c * cellW, y + r * cellH, cellW, cellH);
+      ctx.fillRect(x + c * cellW, y + r * cellH, cellW, cellH);
     }
   }
 
@@ -508,7 +568,7 @@ function drawCheckeredLine(y, label, accentColor) {
   ctx.font = "800 18px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "bottom";
-  ctx.fillText(label, WIDTH / 2, y - 6);
+  ctx.fillText(label, x + BRIDGE_WIDTH / 2, y - 6);
 }
 
 function drawBridge() {
@@ -518,43 +578,44 @@ function drawBridge() {
 
     if (yBottom < -40 || yTop > HEIGHT + 40) continue;
 
+    const px = getPlatformX(plat);
     const h = yBottom - yTop;
 
     // Platform drop shadow over the canyon gap
     ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-    ctx.fillRect(BRIDGE_X + 14, yTop + 14, BRIDGE_WIDTH, h);
+    ctx.fillRect(px + 14, yTop + 14, BRIDGE_WIDTH, h);
 
     // Asphalt deck
     ctx.fillStyle = "#1f1d2b";
-    ctx.fillRect(BRIDGE_X, yTop, BRIDGE_WIDTH, h);
+    ctx.fillRect(px, yTop, BRIDGE_WIDTH, h);
 
     // Shoulders
     ctx.fillStyle = "#3f384d";
-    ctx.fillRect(BRIDGE_X, yTop, 12, h);
-    ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 12, yTop, 12, h);
+    ctx.fillRect(px, yTop, 12, h);
+    ctx.fillRect(px + BRIDGE_WIDTH - 12, yTop, 12, h);
 
-    // Glowing sunset guardrails
-    ctx.fillStyle = "#fb923c";
-    ctx.fillRect(BRIDGE_X - 7, yTop, 7, h);
-    ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH, yTop, 7, h);
+    // Glowing sunset guardrails (cyan tint on shifting Level 2 platforms)
+    ctx.fillStyle = plat.shiftAmp ? "#a78bfa" : "#fb923c";
+    ctx.fillRect(px - 7, yTop, 7, h);
+    ctx.fillRect(px + BRIDGE_WIDTH, yTop, 7, h);
 
     // Front & back concrete edge strips (highlights gaps clearly)
     ctx.fillStyle = "#fbbf24";
-    ctx.fillRect(BRIDGE_X, yTop, BRIDGE_WIDTH, 8);
+    ctx.fillRect(px, yTop, BRIDGE_WIDTH, 8);
     ctx.fillStyle = "#e2e8f0";
-    ctx.fillRect(BRIDGE_X, yBottom - 8, BRIDGE_WIDTH, 8);
+    ctx.fillRect(px, yBottom - 8, BRIDGE_WIDTH, 8);
 
     // Lane markings clipped to this platform
     ctx.save();
     ctx.beginPath();
-    ctx.rect(BRIDGE_X, yTop + 8, BRIDGE_WIDTH, Math.max(0, h - 16));
+    ctx.rect(px, yTop + 8, BRIDGE_WIDTH, Math.max(0, h - 16));
     ctx.clip();
     ctx.strokeStyle = "rgba(253, 186, 116, 0.7)";
     ctx.lineWidth = 4;
     ctx.setLineDash([28, 22]);
     ctx.lineDashOffset = state.distance;
     for (let i = 1; i < LANE_COUNT; i++) {
-      const lx = BRIDGE_X + i * LANE_WIDTH;
+      const lx = px + i * LANE_WIDTH;
       ctx.beginPath();
       ctx.moveTo(lx, yTop);
       ctx.lineTo(lx, yBottom);
@@ -565,13 +626,15 @@ function drawBridge() {
 
     // Starting line & on-road tutorial instructions on first platform
     if (plat.isStart) {
-      drawCheckeredLine(distToScreenY(plat.start + 120), "START", "#22d3ee");
+      drawCheckeredLine(px, distToScreenY(plat.start + 120), "START", "#22d3ee");
 
-      const tips = [
-        { dist: plat.start + 260, text: "STEER: ← / → OR A / D" },
-        { dist: plat.start + 460, text: "SPEED: ↑ / W   •   BRAKE: ↓ / S" },
-        { dist: plat.start + 680, text: "GAP AHEAD! PRESS [B] OR [E] FOR BRIDGE" },
-      ];
+      const tips = state.level === 2
+        ? [{ dist: plat.start + 300, text: "LEVEL 2: PLATFORMS SHIFT! STAY CENTERED" }]
+        : [
+            { dist: plat.start + 260, text: "STEER: ← / → OR A / D" },
+            { dist: plat.start + 460, text: "SPEED: ↑ / W   •   BRAKE: ↓ / S" },
+            { dist: plat.start + 680, text: "GAP AHEAD! PRESS [B] OR [E] FOR BRIDGE" },
+          ];
       ctx.save();
       ctx.font = "800 14px system-ui, sans-serif";
       ctx.textAlign = "center";
@@ -582,17 +645,17 @@ function drawBridge() {
         ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
         const tw = ctx.measureText(tip.text).width;
         ctx.beginPath();
-        ctx.roundRect(WIDTH / 2 - tw / 2 - 12, ty - 13, tw + 24, 26, 6);
+        ctx.roundRect(px + BRIDGE_WIDTH / 2 - tw / 2 - 12, ty - 13, tw + 24, 26, 6);
         ctx.fill();
         ctx.fillStyle = "#fde68a";
-        ctx.fillText(tip.text, WIDTH / 2, ty + 1);
+        ctx.fillText(tip.text, px + BRIDGE_WIDTH / 2, ty + 1);
       }
       ctx.restore();
     }
 
     // Finishing line on final platform
     if (plat.isFinish) {
-      drawCheckeredLine(distToScreenY(state.trackLength), "FINISH", "#facc15");
+      drawCheckeredLine(px, distToScreenY(state.trackLength), "FINISH", "#facc15");
     }
   }
 
@@ -602,12 +665,12 @@ function drawBridge() {
     const yTop = distToScreenY(g.end);
     if (yBottom < -40 || yTop > HEIGHT + 40) continue;
     const h = yBottom - yTop;
+    const bounds = getGapBounds(g);
 
     if (g.extend > 0.01) {
-      const eased = 1 - Math.pow(1 - g.extend, 3);
       const ratio = g.bridgeActive ? g.bridgeTimer / g.bridgeDuration : 0;
-      const drawW = BRIDGE_WIDTH * eased;
-      const drawX = BRIDGE_X + (BRIDGE_WIDTH - drawW) / 2;
+      const drawW = bounds.w;
+      const drawX = bounds.x;
 
       ctx.save();
       const warnFlicker =
@@ -640,8 +703,8 @@ function drawBridge() {
       ctx.lineWidth = 3;
       for (let ry = yTop + 18; ry < yBottom - 10; ry += 26) {
         ctx.beginPath();
-        ctx.moveTo(BRIDGE_X + 8, ry);
-        ctx.lineTo(BRIDGE_X + BRIDGE_WIDTH - 8, ry);
+        ctx.moveTo(bounds.baseX + 8, ry);
+        ctx.lineTo(bounds.baseX + BRIDGE_WIDTH - 8, ry);
         ctx.stroke();
       }
       ctx.restore();
@@ -650,7 +713,7 @@ function drawBridge() {
       if (g.bridgeActive) {
         const barW = Math.max(0, drawW - 60);
         if (barW > 10) {
-          const barX = WIDTH / 2 - barW / 2;
+          const barX = bounds.baseX + BRIDGE_WIDTH / 2 - barW / 2;
           ctx.fillStyle = "rgba(15, 23, 42, 0.7)";
           ctx.fillRect(barX, yTop + h / 2 - 5, barW, 10);
           ctx.fillStyle = ratio < 0.3 ? "#f97316" : "#22d3ee";
@@ -660,7 +723,7 @@ function drawBridge() {
           ctx.font = "800 13px system-ui, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "bottom";
-          ctx.fillText(`${g.bridgeTimer.toFixed(1)}s`, WIDTH / 2, yTop + h / 2 - 9);
+          ctx.fillText(`${g.bridgeTimer.toFixed(1)}s`, bounds.baseX + BRIDGE_WIDTH / 2, yTop + h / 2 - 9);
         }
       }
 
@@ -671,7 +734,7 @@ function drawBridge() {
       ctx.strokeStyle = "rgba(34, 211, 238, 0.45)";
       ctx.setLineDash([10, 10]);
       ctx.lineWidth = 2;
-      ctx.strokeRect(BRIDGE_X + 6, yTop + 4, BRIDGE_WIDTH - 12, h - 8);
+      ctx.strokeRect(bounds.baseX + 6, yTop + 4, BRIDGE_WIDTH - 12, h - 8);
       ctx.setLineDash([]);
       ctx.fillStyle = "rgba(165, 243, 252, 0.9)";
       ctx.font = "700 14px system-ui, sans-serif";
@@ -679,7 +742,7 @@ function drawBridge() {
       ctx.textBaseline = "middle";
       ctx.fillText(
         `BRIDGE ${g.number}/${state.gaps.length} • PRESS [B] / [E]`,
-        WIDTH / 2,
+        bounds.baseX + BRIDGE_WIDTH / 2,
         yTop + h / 2
       );
       ctx.restore();
@@ -715,16 +778,17 @@ function drawObstacles() {
   for (const o of state.obstacles) {
     const oy = distToScreenY(o.dist) - o.h / 2;
     if (oy > HEIGHT + 40 || oy + o.h < -40) continue;
+    const ox = getPlatformX(state.platforms[o.platIndex]) + o.localX;
 
     if (o.type === "barrier") {
       ctx.fillStyle = o.color;
-      ctx.fillRect(o.x, oy, o.w, o.h);
+      ctx.fillRect(ox, oy, o.w, o.h);
       ctx.fillStyle = "#f8fafc";
-      for (let sx = o.x + 8; sx < o.x + o.w - 8; sx += 24) {
+      for (let sx = ox + 8; sx < ox + o.w - 8; sx += 24) {
         ctx.fillRect(sx, oy + 4, 10, o.h - 8);
       }
     } else {
-      drawCar(o.x, oy, o.w, o.h, o.color, false);
+      drawCar(ox, oy, o.w, o.h, o.color, false);
     }
   }
 }
@@ -733,10 +797,11 @@ function drawCoins() {
   for (const c of state.coins) {
     const cy = distToScreenY(c.dist);
     if (cy > HEIGHT + 30 || cy < -30) continue;
+    const cx = getPlatformX(state.platforms[c.platIndex]) + c.localX;
 
     ctx.fillStyle = "#facc15";
     ctx.beginPath();
-    ctx.arc(c.x, cy, c.r, 0, Math.PI * 2);
+    ctx.arc(cx, cy, c.r, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = "#fef08a";
@@ -747,7 +812,7 @@ function drawCoins() {
     ctx.font = "bold 12px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("$", c.x, cy + 1);
+    ctx.fillText("$", cx, cy + 1);
   }
 }
 
@@ -913,8 +978,10 @@ window.addEventListener("keyup", (e) => {
 startBtn.addEventListener("click", () => {
   if (state.mode === "paused") {
     togglePause();
+  } else if (state.mode === "won" && state.level === 1) {
+    resetGame(2);
   } else {
-    resetGame();
+    resetGame(state.level);
   }
 });
 
