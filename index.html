@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="app">
+  <main class="game-container" aria-label="G0069 Bridge Racer">
     <header class="hud" aria-label="Game HUD">
       <div class="title-group">
         <span class="game-code">G0069</span>
@@ -30,19 +30,20 @@
     </header>
 
     <div class="canvas-wrapper">
-      <canvas id="gameCanvas" width="800" height="600"></canvas>
+      <canvas id="gameCanvas" width="960" height="540"></canvas>
 
       <div id="overlay" class="overlay">
+        <span class="overlay-badge">SUNSET CANYON EDITION</span>
         <h2 id="overlayTitle">G0069: Bridge Racer</h2>
-        <p id="overlayMessage">Use Arrow Keys or A/D to steer. Dodge traffic and barriers, collect coins, and stay on the bridge!</p>
+        <p id="overlayMessage">Race across the canyon overpass. Dodge traffic and barriers, grab coins, and push your top speed.</p>
         <button id="startBtn" type="button">Start Race</button>
       </div>
     </div>
 
     <footer class="controls-hint">
       <span><strong>Steer:</strong> &larr; / &rarr; or A / D</span>
-      <span><strong>Accelerate / Brake:</strong> &uarr; / &darr; or W / S</span>
-      <span><strong>Restart:</strong> Enter / Space</span>
+      <span><strong>Speed:</strong> &uarr; / &darr; or W / S</span>
+      <span><strong>Start / Restart:</strong> Enter / Space</span>
     </footer>
   </main>
 

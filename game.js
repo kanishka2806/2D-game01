@@ -11,7 +11,7 @@ const startBtn = document.getElementById("startBtn");
 
 const WIDTH = canvas.width;
 const HEIGHT = canvas.height;
-const BRIDGE_WIDTH = 420;
+const BRIDGE_WIDTH = 460;
 const BRIDGE_X = (WIDTH - BRIDGE_WIDTH) / 2;
 const LANE_COUNT = 3;
 const LANE_WIDTH = BRIDGE_WIDTH / LANE_COUNT;
@@ -202,55 +202,69 @@ function update(dt) {
 }
 
 function drawWater() {
+  // Sunset canyon backdrop
   const grad = ctx.createLinearGradient(0, 0, WIDTH, 0);
-  grad.addColorStop(0, "#083344");
-  grad.addColorStop(0.5, "#0e7490");
-  grad.addColorStop(1, "#083344");
+  grad.addColorStop(0, "#2c1320");
+  grad.addColorStop(0.22, "#7c2d12");
+  grad.addColorStop(0.5, "#c2410c");
+  grad.addColorStop(0.78, "#7c2d12");
+  grad.addColorStop(1, "#2c1320");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-  ctx.strokeStyle = "rgba(186, 230, 253, 0.16)";
+  // Subtle canyon ridges scrolling alongside the bridge
+  ctx.fillStyle = "rgba(28, 16, 26, 0.45)";
+  for (let y = -80; y < HEIGHT + 80; y += 80) {
+    const ry = y + state.waveOffset;
+    ctx.fillRect(28, ry, 54, 42);
+    ctx.fillRect(104, ry + 20, 36, 30);
+    ctx.fillRect(WIDTH - 82, ry + 10, 54, 42);
+    ctx.fillRect(WIDTH - 140, ry + 28, 36, 30);
+  }
+
+  // Dust / wind speed lines
+  ctx.strokeStyle = "rgba(254, 215, 170, 0.2)";
   ctx.lineWidth = 2;
   for (let y = -80; y < HEIGHT + 80; y += 40) {
     const wy = y + state.waveOffset;
     ctx.beginPath();
-    ctx.moveTo(20, wy);
-    ctx.lineTo(BRIDGE_X - 24, wy + 8);
-    ctx.moveTo(BRIDGE_X + BRIDGE_WIDTH + 24, wy + 8);
-    ctx.lineTo(WIDTH - 20, wy);
+    ctx.moveTo(16, wy);
+    ctx.lineTo(BRIDGE_X - 28, wy + 6);
+    ctx.moveTo(BRIDGE_X + BRIDGE_WIDTH + 28, wy + 6);
+    ctx.lineTo(WIDTH - 16, wy);
     ctx.stroke();
   }
 }
 
 function drawBridge() {
-  // Bridge shadow on water
-  ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
-  ctx.fillRect(BRIDGE_X + 12, 0, BRIDGE_WIDTH, HEIGHT);
+  // Bridge shadow on canyon floor
+  ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+  ctx.fillRect(BRIDGE_X + 14, 0, BRIDGE_WIDTH, HEIGHT);
 
-  // Asphalt deck
-  ctx.fillStyle = "#334155";
+  // Dark asphalt deck
+  ctx.fillStyle = "#1f1d2b";
   ctx.fillRect(BRIDGE_X, 0, BRIDGE_WIDTH, HEIGHT);
 
   // Shoulders
-  ctx.fillStyle = "#475569";
+  ctx.fillStyle = "#3f384d";
   ctx.fillRect(BRIDGE_X, 0, 12, HEIGHT);
   ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 12, 0, 12, HEIGHT);
 
-  // Guardrails
-  ctx.fillStyle = "#cbd5e1";
-  ctx.fillRect(BRIDGE_X - 8, 0, 8, HEIGHT);
-  ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH, 0, 8, HEIGHT);
+  // Glowing sunset guardrails
+  ctx.fillStyle = "#fb923c";
+  ctx.fillRect(BRIDGE_X - 7, 0, 7, HEIGHT);
+  ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH, 0, 7, HEIGHT);
 
   // Railing posts
-  ctx.fillStyle = "#64748b";
+  ctx.fillStyle = "#7c2d12";
   for (let y = -100; y < HEIGHT + 100; y += 50) {
     const py = y + state.scrollY;
     ctx.fillRect(BRIDGE_X - 10, py, 12, 10);
     ctx.fillRect(BRIDGE_X + BRIDGE_WIDTH - 2, py, 12, 10);
   }
 
-  // Lane markings
-  ctx.strokeStyle = "rgba(248, 250, 252, 0.55)";
+  // Amber lane markings
+  ctx.strokeStyle = "rgba(253, 186, 116, 0.7)";
   ctx.lineWidth = 4;
   ctx.setLineDash([28, 22]);
   ctx.lineDashOffset = -state.scrollY;
