@@ -41,6 +41,7 @@ const state = {
     w: 44,
     h: 76,
     steerSpeed: 340,
+    steerAngle: 0,
     airborne: false,
     jumpTimer: 0,
     jumpDuration: 0.72,
@@ -122,9 +123,10 @@ function resetGame() {
   state.victory = false;
   state.score = 0;
   state.speed = 280;
-  state.distance = 0;
+  state.distance = 120; // Position vehicle right at the starting line
   state.player.x = WIDTH / 2 - state.player.w / 2;
   state.player.y = HEIGHT - 130;
+  state.player.steerAngle = 0;
   state.player.airborne = false;
   state.player.jumpTimer = 0;
 
@@ -227,6 +229,9 @@ function update(dt) {
   if (keys.has("ArrowLeft") || keys.has("KeyA")) moveX -= 1;
   if (keys.has("ArrowRight") || keys.has("KeyD")) moveX += 1;
   p.x += moveX * p.steerSpeed * dt;
+  // Smooth steering tilt for responsive movement feel
+  const targetAngle = moveX * 0.14;
+  p.steerAngle += (targetAngle - p.steerAngle) * Math.min(1, dt * 12);
 
   // Keep player within bridge width
   const minX = BRIDGE_X + 6;
@@ -470,6 +475,71 @@ function drawCoins() {
   }
 }
 
+function drawPlayerVehicle(p) {
+  const { w, h } = p;
+
+  ctx.save();
+  ctx.translate(-w / 2, -h / 2);
+
+  // Tires / wheels
+  ctx.fillStyle = "#0b0f19";
+  ctx.beginPath();
+  ctx.roundRect(-4, 10, 7, 16, 2);
+  ctx.roundRect(w - 3, 10, 7, 16, 2);
+  ctx.roundRect(-4, h - 26, 7, 16, 2);
+  ctx.roundRect(w - 3, h - 26, 7, 16, 2);
+  ctx.fill();
+
+  // Rear spoiler
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  ctx.roundRect(-2, h - 10, w + 4, 8, 2);
+  ctx.fill();
+
+  // Main aerodynamic body
+  const bodyGrad = ctx.createLinearGradient(0, 0, w, 0);
+  bodyGrad.addColorStop(0, "#15803d");
+  bodyGrad.addColorStop(0.5, "#22c55e");
+  bodyGrad.addColorStop(1, "#15803d");
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.roundRect(0, 0, w, h, 10);
+  ctx.fill();
+
+  // Center racing stripes
+  ctx.fillStyle = "rgba(254, 249, 195, 0.9)";
+  ctx.fillRect(w / 2 - 5, 2, 3.5, h - 12);
+  ctx.fillRect(w / 2 + 1.5, 2, 3.5, h - 12);
+
+  // Cockpit / windshield with highlight
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  ctx.roundRect(6, 17, w - 12, 20, 5);
+  ctx.fill();
+  ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
+  ctx.fillRect(9, 19, w - 18, 5);
+
+  // Rear window
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  ctx.roundRect(9, h - 25, w - 18, 10, 3);
+  ctx.fill();
+
+  // Headlights
+  ctx.fillStyle = "#fef08a";
+  ctx.fillRect(6, 2, 10, 4);
+  ctx.fillRect(w - 16, 2, 10, 4);
+
+  // Brake / exhaust glow when braking
+  if (keys.has("ArrowDown") || keys.has("KeyS")) {
+    ctx.fillStyle = "#ef4444";
+    ctx.fillRect(5, h - 3, 10, 4);
+    ctx.fillRect(w - 15, h - 3, 10, 4);
+  }
+
+  ctx.restore();
+}
+
 function draw() {
   drawWater();
   drawBridge();
@@ -490,11 +560,16 @@ function draw() {
 
     ctx.save();
     ctx.translate(p.x + p.w / 2, p.y + p.h / 2 - lift * 18);
+    ctx.rotate(p.steerAngle);
     ctx.scale(scale, scale);
-    drawCar(-p.w / 2, -p.h / 2, p.w, p.h, "#22c55e", true);
+    drawPlayerVehicle(p);
     ctx.restore();
   } else {
-    drawCar(p.x, p.y, p.w, p.h, "#22c55e", true);
+    ctx.save();
+    ctx.translate(p.x + p.w / 2, p.y + p.h / 2);
+    ctx.rotate(p.steerAngle);
+    drawPlayerVehicle(p);
+    ctx.restore();
   }
 }
 
@@ -529,6 +604,7 @@ window.addEventListener("keyup", (e) => {
 
 startBtn.addEventListener("click", resetGame);
 
-// Build initial track preview
+// Build initial track preview with player at the starting line
+state.distance = 120;
 buildTrack();
 draw();
