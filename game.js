@@ -63,12 +63,14 @@ function buildTrack() {
   const gaps = [];
   let cursor = 0;
 
-  // Level 1 (Beginner): longer platforms, simpler gaps, generous bridge duration
+  // Level 1 (Beginner): 7 platforms with 6 easy bridge-crossing challenges
   const segments = [
-    [980, 115],   // Starting platform (tutorial zone, no hazards)
-    [820, 125],   // Platform 2
-    [800, 130],   // Platform 3
-    [820, 125],   // Platform 4
+    [940, 115],   // Platform 1 -> Bridge 1
+    [640, 120],   // Platform 2 -> Bridge 2
+    [680, 125],   // Platform 3 -> Bridge 3
+    [620, 120],   // Platform 4 -> Bridge 4
+    [700, 130],   // Platform 5 -> Bridge 5
+    [640, 125],   // Platform 6 -> Bridge 6
     [760, 0],     // Finish platform
   ];
 
@@ -83,6 +85,7 @@ function buildTrack() {
     });
     if (gap > 0) {
       gaps.push({
+        number: index + 1,
         start: cursor + length,
         end: cursor + length + gap,
         bridgeActive: false,
@@ -226,8 +229,10 @@ function finishGame(reason, isVictory = false) {
     localStorage.setItem(BEST_KEY, String(bestScore));
   }
 
-  overlayTitle.textContent = isVictory ? "Finish Line Reached!" : "Race Over";
-  overlayMessage.textContent = `${reason} Final score: ${finalScore}. Press Enter or click Restart to race again.`;
+  overlayTitle.textContent = isVictory ? "Level 1 Complete!" : "Race Over";
+  overlayMessage.textContent = isVictory
+    ? `${reason} Bonus: +500 • Final score: ${finalScore}. Press Enter or click Race Again to replay.`
+    : `${reason} Final score: ${finalScore}. Press Enter or click Restart to race again.`;
   startBtn.textContent = isVictory ? "Race Again" : "Restart Race";
   overlay.classList.remove("hidden");
   updateHud();
@@ -417,9 +422,9 @@ function update(dt) {
     return;
   }
 
-  // Check finish line
+  // Check finish line detection
   if (state.distance >= state.trackLength) {
-    finishGame("You crossed the finish line across all bridge platforms!", true);
+    finishGame(`Congratulations! You cleared all ${state.gaps.length} bridges and crossed the finish line!`, true);
     return;
   }
 
@@ -672,7 +677,11 @@ function drawBridge() {
       ctx.font = "700 14px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("PRESS [B] / [E] FOR BRIDGE", WIDTH / 2, yTop + h / 2);
+      ctx.fillText(
+        `BRIDGE ${g.number}/${state.gaps.length} • PRESS [B] / [E]`,
+        WIDTH / 2,
+        yTop + h / 2
+      );
       ctx.restore();
     }
   }
