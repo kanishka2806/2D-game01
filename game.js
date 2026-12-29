@@ -1,6 +1,7 @@
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
+const levelEl = document.getElementById("level");
 const scoreEl = document.getElementById("score");
 const bestEl = document.getElementById("best");
 const speedEl = document.getElementById("speed");
@@ -304,6 +305,7 @@ function finishGame(reason, isVictory = false) {
 }
 
 function updateHud() {
+  levelEl.textContent = String(state.level);
   scoreEl.textContent = Math.floor(state.score);
   bestEl.textContent = bestScore;
   speedEl.textContent = `${Math.round(state.speed * 0.35)} km/h`;
