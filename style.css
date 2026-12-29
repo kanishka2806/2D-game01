@@ -172,10 +172,17 @@ h1 {
   line-height: 1.5;
 }
 
-#startBtn {
-  margin-top: 4px;
-  padding: 11px 30px;
-  font-size: 0.98rem;
+.overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.overlay-actions button {
+  padding: 11px 24px;
+  font-size: 0.95rem;
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -188,13 +195,30 @@ h1 {
   transition: transform 0.12s ease, filter 0.15s ease;
 }
 
-#startBtn:hover {
+.overlay-actions button:hover {
   filter: brightness(1.08);
   transform: translateY(-1px);
 }
 
-#startBtn:active {
+.overlay-actions button:active {
   transform: translateY(0);
+}
+
+.overlay-actions .btn-secondary {
+  color: var(--text);
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(251, 146, 60, 0.5);
+  box-shadow: none;
+}
+
+.overlay-actions .btn-cyan {
+  color: #082f49;
+  background: linear-gradient(135deg, #67e8f9, var(--cyan));
+  box-shadow: 0 8px 20px rgba(34, 211, 238, 0.35);
+}
+
+.hidden {
+  display: none !important;
 }
 
 .controls-hint {

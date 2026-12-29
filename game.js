@@ -12,6 +12,38 @@ const overlayBadge = document.getElementById("overlayBadge");
 const overlayTitle = document.getElementById("overlayTitle");
 const overlayMessage = document.getElementById("overlayMessage");
 const startBtn = document.getElementById("startBtn");
+const restartBtn = document.getElementById("restartBtn");
+const nextLevelBtn = document.getElementById("nextLevelBtn");
+
+function updateMenuButtons() {
+  if (state.mode === "menu") {
+    startBtn.textContent = "Start Race";
+    startBtn.classList.remove("hidden");
+    restartBtn.classList.add("hidden");
+    nextLevelBtn.classList.add("hidden");
+  } else if (state.mode === "paused") {
+    startBtn.textContent = "Resume Race";
+    startBtn.classList.remove("hidden");
+    restartBtn.textContent = "Restart";
+    restartBtn.classList.remove("hidden");
+    nextLevelBtn.classList.add("hidden");
+  } else if (state.mode === "won") {
+    startBtn.classList.add("hidden");
+    restartBtn.textContent = "Restart Level";
+    restartBtn.classList.remove("hidden");
+    if (state.level === 1) {
+      nextLevelBtn.textContent = "Next Level (Level 2)";
+      nextLevelBtn.classList.remove("hidden");
+    } else {
+      nextLevelBtn.classList.add("hidden");
+    }
+  } else if (state.mode === "lost") {
+    startBtn.classList.add("hidden");
+    restartBtn.textContent = "Restart Race";
+    restartBtn.classList.remove("hidden");
+    nextLevelBtn.classList.add("hidden");
+  }
+}
 
 const WIDTH = canvas.width;
 const HEIGHT = canvas.height;
@@ -244,7 +276,7 @@ function togglePause() {
     state.running = false;
     overlayTitle.textContent = "Game Paused";
     overlayMessage.textContent = "Press P, Escape, or click Resume to continue racing.";
-    startBtn.textContent = "Resume Race";
+    updateMenuButtons();
     overlay.classList.remove("hidden");
   } else if (state.mode === "paused") {
     state.mode = "playing";
@@ -297,9 +329,9 @@ function finishGame(reason, isVictory = false) {
   const hasNextLevel = isVictory && state.level === 1;
   overlayTitle.textContent = isVictory ? `Level ${state.level} Complete!` : "Race Over";
   overlayMessage.textContent = isVictory
-    ? `${reason} Bonus: +500 • Final score: ${finalScore}.${hasNextLevel ? " Ready for shifting platforms in Level 2?" : " Press Enter or click Race Again to replay."}`
-    : `${reason} Final score: ${finalScore}. Press Enter or click Restart to race again.`;
-  startBtn.textContent = hasNextLevel ? "Next Level (Level 2)" : isVictory ? "Race Again" : "Restart Race";
+    ? `${reason} Bonus: +500 • Final score: ${finalScore}.${hasNextLevel ? " Ready for shifting platforms in Level 2?" : " Click Restart Level to replay."}`
+    : `${reason} Final score: ${finalScore}. Click Restart Race to try again.`;
+  updateMenuButtons();
   overlay.classList.remove("hidden");
   updateHud();
 }
@@ -1024,14 +1056,21 @@ window.addEventListener("keyup", (e) => {
 startBtn.addEventListener("click", () => {
   if (state.mode === "paused") {
     togglePause();
-  } else if (state.mode === "won" && state.level === 1) {
-    resetGame(2);
   } else {
     resetGame(state.level);
   }
 });
 
+restartBtn.addEventListener("click", () => {
+  resetGame(state.level);
+});
+
+nextLevelBtn.addEventListener("click", () => {
+  resetGame(2);
+});
+
 // Build initial track preview with player at the starting line
 state.distance = 120;
 buildTrack();
+updateMenuButtons();
 draw();
